@@ -9,12 +9,19 @@ PROCESSED_DATA_DIR = DATA_DIR / "processed"
 QUARANTINE_DATA_DIR = DATA_DIR / "quarantine"
 LOG_DIR = PROJECT_ROOT / "logs"
 
+YELLOW_TAXI_RAW_DIR = RAW_DATA_DIR / "yellow_taxi"
+
+TLC_BASE_URL = "https://d37ci6vzurychx.cloudfront.net/trip-data"
+
+DEFAULT_YEAR = 2026
+DEFAULT_MONTH = 5
 
 def create_directories() -> None:
     """Create required project directories if they do not exist."""
 
     directories = [
         RAW_DATA_DIR,
+        YELLOW_TAXI_RAW_DIR,
         PROCESSED_DATA_DIR,
         QUARANTINE_DATA_DIR,
         LOG_DIR,
@@ -22,3 +29,17 @@ def create_directories() -> None:
 
     for directory in directories:
         directory.mkdir(parents=True, exist_ok=True)
+
+
+def build_yellow_taxi_url(year: int, month: int) -> str:
+    """Build the official NYC TLC Yellow Taxi Parquet URL."""
+
+    filename = f"yellow_tripdata_{year}-{month:02d}.parquet"
+    return f"{TLC_BASE_URL}/{filename}"
+
+
+def build_yellow_taxi_path(year: int, month: int) -> Path:
+    """Build the local raw-data path for a Yellow Taxi monthly file."""
+
+    filename = f"yellow_tripdata_{year}-{month:02d}.parquet"
+    return YELLOW_TAXI_RAW_DIR / filename
