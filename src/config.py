@@ -9,6 +9,8 @@ PROCESSED_DATA_DIR = DATA_DIR / "processed"
 CURATED_DATA_DIR = DATA_DIR / "curated"
 QUARANTINE_DATA_DIR = DATA_DIR / "quarantine"
 LOG_DIR = PROJECT_ROOT / "logs"
+METADATA_DATA_DIR = DATA_DIR / "metadata"
+PIPELINE_DATABASE_PATH = METADATA_DATA_DIR / "pipeline.db"
 
 YELLOW_TAXI_RAW_DIR = RAW_DATA_DIR / "yellow_taxi"
 
@@ -26,6 +28,7 @@ def create_directories() -> None:
         PROCESSED_DATA_DIR,
         CURATED_DATA_DIR,
         QUARANTINE_DATA_DIR,
+        METADATA_DATA_DIR,
         LOG_DIR,
     ]
 

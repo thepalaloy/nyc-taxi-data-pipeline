@@ -15,6 +15,11 @@ venv/
 # Logs
 logs/*.log
 
+# Local pipeline metadata database
+data/metadata/**
+!data/metadata/
+!data/metadata/.gitkeep
+
 # Ignore generated data
 data/raw/**
 data/processed/**
