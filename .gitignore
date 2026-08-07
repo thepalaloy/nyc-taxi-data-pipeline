@@ -18,6 +18,7 @@ logs/*.log
 # Ignore generated data
 data/raw/**
 data/processed/**
+data/curated/**
 data/quarantine/**
 
 # Keep folder structure
@@ -28,6 +29,10 @@ data/quarantine/**
 !data/processed/
 !data/processed/**/
 !data/processed/**/.gitkeep
+
+!data/curated/
+!data/curated/**/
+!data/curated/**/.gitkeep
 
 !data/quarantine/
 !data/quarantine/**/

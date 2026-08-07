@@ -6,6 +6,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = PROJECT_ROOT / "data"
 RAW_DATA_DIR = DATA_DIR / "raw"
 PROCESSED_DATA_DIR = DATA_DIR / "processed"
+CURATED_DATA_DIR = DATA_DIR / "curated"
 QUARANTINE_DATA_DIR = DATA_DIR / "quarantine"
 LOG_DIR = PROJECT_ROOT / "logs"
 
@@ -23,6 +24,7 @@ def create_directories() -> None:
         RAW_DATA_DIR,
         YELLOW_TAXI_RAW_DIR,
         PROCESSED_DATA_DIR,
+        CURATED_DATA_DIR,
         QUARANTINE_DATA_DIR,
         LOG_DIR,
     ]
