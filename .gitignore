@@ -11,9 +11,17 @@ venv/
 
 # Environment variables
 .env
+airflow.env
 
 # Logs
 logs/*.log
+
+# Airflow runtime logs
+airflow/logs/**
+!airflow/logs/.gitkeep
+
+# Airflow local configuration (contains secrets)
+/airflow/config/airflow.cfg
 
 # Local pipeline metadata database
 data/metadata/**

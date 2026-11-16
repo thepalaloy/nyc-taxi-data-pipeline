@@ -1,3 +1,6 @@
+
+name: nyc-taxi-warehouse
+
 services:
   postgres:
     image: postgres:17
@@ -17,14 +20,19 @@ services:
       - ./sql/init:/docker-entrypoint-initdb.d
 
     healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"
-        ]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
 
+    networks:
+      - nyc-taxi-network
+
 volumes:
   postgres_data:
+    external: true
+    name: nyc-taxi-data-pipeline_postgres_data
+
+networks:
+  nyc-taxi-network:
+    external: true

@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime
-from pathlib import Path
 
 from src.config import (
     DEFAULT_MONTH,
     DEFAULT_YEAR,
     build_yellow_taxi_path,
+    QUARANTINE_DATA_DIR,
 )
 from src.ingestion.download import download_file
 from src.metadata.database import (
@@ -121,8 +121,7 @@ def run_pipeline(
         ).fetchone()[0]
 
         quarantine_path = (
-            Path("data")
-            / "quarantine"
+            QUARANTINE_DATA_DIR
             / "yellow_taxi"
             / f"yellow_tripdata_{year}-{month:02d}_quarantine.parquet"
         )
