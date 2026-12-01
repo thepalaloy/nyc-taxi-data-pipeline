@@ -58,54 +58,44 @@ def validate_month(
     escaped_quarantine = str(quarantine_path).replace("'", "''")
 
     with duckdb.connect() as connection:
-        source = f"read_parquet('{escaped_input}')"
-
-        # Records that fail critical validation rules.
-        quarantine_condition = f"""
-            tpep_pickup_datetime < TIMESTAMP '{month_start}'
-            OR tpep_pickup_datetime >= TIMESTAMP '{next_month_start}'
-            OR tpep_dropoff_datetime <= tpep_pickup_datetime
-            OR DATE_DIFF(
-                'minute',
-                tpep_pickup_datetime,
-                tpep_dropoff_datetime
-            ) > 1440
-        """
+        connection.execute(
+            f"""
+            CREATE TEMP VIEW classified_trips AS
+            SELECT
+                *,
+                TRY_CAST(tpep_pickup_datetime AS TIMESTAMP) AS parsed_pickup,
+                TRY_CAST(tpep_dropoff_datetime AS TIMESTAMP) AS parsed_dropoff,
+                CASE
+                    WHEN tpep_pickup_datetime IS NULL
+                    THEN 'MISSING_PICKUP_TIMESTAMP'
+                    WHEN tpep_dropoff_datetime IS NULL
+                    THEN 'MISSING_DROPOFF_TIMESTAMP'
+                    WHEN parsed_pickup IS NULL OR NOT isfinite(parsed_pickup)
+                    THEN 'INVALID_PICKUP_TIMESTAMP'
+                    WHEN parsed_dropoff IS NULL OR NOT isfinite(parsed_dropoff)
+                    THEN 'INVALID_DROPOFF_TIMESTAMP'
+                    WHEN parsed_pickup < TIMESTAMP '{month_start}'
+                      OR parsed_pickup >= TIMESTAMP '{next_month_start}'
+                    THEN 'PICKUP_OUTSIDE_EXPECTED_MONTH'
+                    WHEN parsed_dropoff < parsed_pickup
+                    THEN 'DROPOFF_BEFORE_PICKUP'
+                    WHEN parsed_dropoff = parsed_pickup
+                    THEN 'ZERO_TRIP_DURATION'
+                    WHEN parsed_dropoff > parsed_pickup + INTERVAL '24 hours'
+                    THEN 'TRIP_DURATION_OVER_24_HOURS'
+                END AS quarantine_reason
+            FROM read_parquet('{escaped_input}')
+            """
+        )
 
         print("Writing quarantined records...")
 
         connection.execute(
             f"""
             COPY (
-                SELECT
-                    *,
-                    CASE
-                        WHEN tpep_pickup_datetime
-                            < TIMESTAMP '{month_start}'
-                            OR tpep_pickup_datetime
-                            >= TIMESTAMP '{next_month_start}'
-                        THEN 'PICKUP_OUTSIDE_EXPECTED_MONTH'
-
-                        WHEN tpep_dropoff_datetime
-                            < tpep_pickup_datetime
-                        THEN 'DROPOFF_BEFORE_PICKUP'
-
-                        WHEN tpep_dropoff_datetime
-                            = tpep_pickup_datetime
-                        THEN 'ZERO_TRIP_DURATION'
-
-                        WHEN DATE_DIFF(
-                            'minute',
-                            tpep_pickup_datetime,
-                            tpep_dropoff_datetime
-                        ) > 1440
-                        THEN 'TRIP_DURATION_OVER_24_HOURS'
-
-                        ELSE 'UNKNOWN_CRITICAL_ERROR'
-                    END AS quarantine_reason
-
-                FROM {source}
-                WHERE {quarantine_condition}
+                SELECT * EXCLUDE (parsed_pickup, parsed_dropoff)
+                FROM classified_trips
+                WHERE quarantine_reason IS NOT NULL
             )
             TO '{escaped_quarantine}'
             (
@@ -121,13 +111,14 @@ def validate_month(
             f"""
             COPY (
                 SELECT
-                    *,
+                    * EXCLUDE (parsed_pickup, parsed_dropoff, quarantine_reason)
+                      REPLACE (
+                        parsed_pickup AS tpep_pickup_datetime,
+                        parsed_dropoff AS tpep_dropoff_datetime
+                      ),
 
-                    DATE_DIFF(
-                        'second',
-                        tpep_pickup_datetime,
-                        tpep_dropoff_datetime
-                    ) / 60.0 AS trip_duration_minutes,
+                    EPOCH(parsed_dropoff - parsed_pickup) / 60.0
+                        AS trip_duration_minutes,
 
                     (
                         trip_distance = 0
@@ -162,8 +153,8 @@ def validate_month(
                         OR passenger_count > 8
                     ) AS has_quality_warning
 
-                FROM {source}
-                WHERE NOT ({quarantine_condition})
+                FROM classified_trips
+                WHERE quarantine_reason IS NULL
             )
             TO '{escaped_validated}'
             (
@@ -173,7 +164,7 @@ def validate_month(
             """
         )
 
-        summary = connection.execute(
+        source_rows, validated_rows, quarantine_rows, warning_rows = connection.execute(
             f"""
             SELECT
                 (SELECT COUNT(*)
@@ -189,10 +180,20 @@ def validate_month(
                  FROM read_parquet('{escaped_validated}')
                  WHERE has_quality_warning) AS warning_rows
             """
-        ).fetchdf()
+        ).fetchone()
+
+    if source_rows != validated_rows + quarantine_rows:
+        raise ValueError(
+            f"Validation row counts do not reconcile for {year}-{month:02d}: "
+            f"{source_rows:,} source rows, {validated_rows:,} validated, "
+            f"{quarantine_rows:,} quarantined."
+        )
 
     print("\n=== VALIDATION SUMMARY ===")
-    print(summary.to_string(index=False))
+    print(f"Source rows:      {source_rows:,}")
+    print(f"Validated rows:   {validated_rows:,}")
+    print(f"Quarantined rows: {quarantine_rows:,}")
+    print(f"Warning rows:     {warning_rows:,}")
 
     print(f"\nValidated:  {validated_path}")
     print(f"Quarantine: {quarantine_path}")

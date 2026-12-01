@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+from contextlib import closing
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -57,7 +58,7 @@ def initialize_database(
 ) -> None:
     """Create metadata tables if they do not already exist."""
 
-    with connect_database(database_path) as connection:
+    with closing(connect_database(database_path)) as connection:
         connection.execute(CREATE_PIPELINE_RUNS_TABLE)
         connection.commit()
 
@@ -97,7 +98,7 @@ def has_successful_run(
         else None
     )
 
-    with connect_database() as connection:
+    with closing(connect_database()) as connection:
         row = connection.execute(
             """
             SELECT 1
@@ -139,8 +140,8 @@ def start_run(
 
     started_at = datetime.now(timezone.utc).isoformat()
 
-    with connect_database() as connection:
-        connection.execute(
+    with closing(connect_database()) as connection:
+        row = connection.execute(
             """
             INSERT INTO pipeline_runs (
                 stage,
@@ -166,6 +167,7 @@ def start_run(
                 started_at = excluded.started_at,
                 completed_at = NULL,
                 error_message = NULL
+            RETURNING run_id
             """,
             (
                 stage,
@@ -173,23 +175,6 @@ def start_run(
                 partition_value,
                 checksum,
                 started_at,
-            ),
-        )
-
-        row = connection.execute(
-            """
-            SELECT run_id
-            FROM pipeline_runs
-            WHERE stage = ?
-              AND source_path = ?
-              AND partition_date IS ?
-              AND checksum = ?
-            """,
-            (
-                stage,
-                str(source_path),
-                partition_value,
-                checksum,
             ),
         ).fetchone()
 
@@ -212,7 +197,7 @@ def complete_run(
 
     completed_at = datetime.now(timezone.utc).isoformat()
 
-    with connect_database() as connection:
+    with closing(connect_database()) as connection:
         connection.execute(
             """
             UPDATE pipeline_runs
@@ -244,7 +229,7 @@ def fail_run(
 
     completed_at = datetime.now(timezone.utc).isoformat()
 
-    with connect_database() as connection:
+    with closing(connect_database()) as connection:
         connection.execute(
             """
             UPDATE pipeline_runs

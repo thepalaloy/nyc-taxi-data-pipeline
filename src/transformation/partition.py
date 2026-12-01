@@ -136,6 +136,12 @@ def partition_month(
             """
         ).fetchdf()
 
+    if source_count != partitioned_count:
+        raise ValueError(
+            f"Partition row counts do not reconcile for {year}-{month:02d}: "
+            f"{source_count:,} transformed rows and {partitioned_count:,} curated rows."
+        )
+
     print("\n=== PARTITION SUMMARY ===")
     print(f"Source rows:      {source_count:,}")
     print(f"Partitioned rows: {partitioned_count:,}")

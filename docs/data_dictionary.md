@@ -6,15 +6,15 @@ Source: NYC Taxi and Limousine Commission Yellow Taxi Trip Records.
 
 | Column | Meaning | Expected values | Initial quality treatment |
 |---|---|---|---|
-| VendorID | Technology provider that submitted the record | 1, 2, 6, 7 | Warning if outside this set |
-| tpep_pickup_datetime | Time the meter was engaged | Valid timestamp | Critical if missing |
-| tpep_dropoff_datetime | Time the meter was disengaged | Must not be before pickup | Critical if missing or before pickup |
+| VendorID | Technology provider that submitted the record | 1, 2, 6, 7 | PostgreSQL rejects non-null codes absent from `dim_vendor` |
+| tpep_pickup_datetime | Time the meter was engaged | Valid timestamp within the selected month | Quarantine missing, invalid, or outside-month values |
+| tpep_dropoff_datetime | Time the meter was disengaged | Valid timestamp after pickup and within 24 hours | Quarantine missing, invalid, or out-of-range values |
 | passenger_count | Driver-reported passenger count | Non-negative integer | Warning if 0 or unusually high |
 | trip_distance | Taximeter-reported distance in miles | Non-negative | Warning if 0 or extreme |
 | RatecodeID | Final rate code | 1–6, 99, or null | Accept 99/null as unknown |
-| PULocationID | Pickup taxi zone | Normally 1–263 | Validate with zone lookup |
-| DOLocationID | Drop-off taxi zone | Normally 1–263 | Validate with zone lookup |
-| payment_type | Payment method | 0–6 | Validate against dictionary |
+| PULocationID | Pickup taxi zone | See the TLC taxi zone lookup | Retained for optional warehouse joins |
+| DOLocationID | Drop-off taxi zone | See the TLC taxi zone lookup | Retained for optional warehouse joins |
+| payment_type | Payment method | 0–6 | PostgreSQL rejects non-null codes absent from `dim_payment_type` |
 | fare_amount | Meter-calculated fare | Numeric | Negative values require review |
 | total_amount | Total charged to passenger | Numeric | Negative values require review |
 | cbd_congestion_fee | Congestion Relief Zone charge | Numeric | Available from 2025 onward |
@@ -47,23 +47,24 @@ Source: NYC Taxi and Limousine Commission Yellow Taxi Trip Records.
 
 ### Critical
 
-Records that cannot safely enter the main warehouse:
+Rows quarantined with one reason:
 
-- Missing pickup timestamp
-- Missing drop-off timestamp
+- Missing or invalid pickup timestamp
+- Missing or invalid drop-off timestamp
+- Pickup outside the selected month
 - Drop-off before pickup
+- Pickup and drop-off timestamps are equal
+- Trip duration exceeds 24 hours
+
+Validation fails when source rows do not equal the sum of validated and quarantined rows.
 
 ### Warning
 
 Records retained with quality flags:
 
-- Pickup outside the file's nominal month
-- Pickup and drop-off timestamps are equal
-- Trip duration exceeds 24 hours
 - Zero or extreme trip distance
 - Negative fare or total amount
 - Zero or unusually high passenger count
-- Unknown or unexpected category values
 
 ### Pending lookup validation
 

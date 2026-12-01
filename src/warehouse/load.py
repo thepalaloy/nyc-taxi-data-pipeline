@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import date
 from pathlib import Path
 
 import duckdb
@@ -10,6 +11,7 @@ from src.config import (
     DEFAULT_MONTH,
     DEFAULT_YEAR,
 )
+from src.validation.validate import month_bounds
 from src.warehouse.database import get_connection
 
 
@@ -44,7 +46,7 @@ def load_date_dimension(
     paths = [str(path) for path in partitions]
 
     dates = duckdb.sql(
-        f"""
+        """
         SELECT DISTINCT
             pickup_date,
             EXTRACT(YEAR FROM pickup_date)::INTEGER AS year,
@@ -53,12 +55,10 @@ def load_date_dimension(
             EXTRACT(ISODOW FROM pickup_date)::INTEGER AS day_of_week,
             DAYNAME(pickup_date) AS day_name,
             EXTRACT(ISODOW FROM pickup_date) IN (6, 7) AS is_weekend
-        FROM read_parquet(
-            {paths},
-            hive_partitioning = true
-        )
+        FROM read_parquet(?, hive_partitioning = true)
         ORDER BY pickup_date
-        """
+        """,
+        params=[paths],
     ).fetchall()
 
     with connection.cursor() as cursor:
@@ -84,8 +84,8 @@ def load_fact_trips(
     connection,
     year: int,
     month: int,
-) -> None:
-    """Load curated taxi trips into fact_trips idempotently."""
+) -> int:
+    """Load curated trips and return the number of input rows."""
 
     partitions = get_partition_paths(year, month)
 
@@ -95,12 +95,13 @@ def load_fact_trips(
         )
 
 
+    curated_rows = 0
     with connection.cursor() as cursor:
         for partition_path in partitions:
             print(f"Loading {partition_path.parent.name}...")
 
             rows = duckdb.sql(
-                f"""
+                """
                 SELECT
                     trip_id,
                     pickup_date,
@@ -126,12 +127,11 @@ def load_fact_trips(
                     source_file,
                     source_year,
                     source_month
-                FROM read_parquet(
-                    '{partition_path}',
-                    hive_partitioning = true
-                )
-                """
+                FROM read_parquet(?, hive_partitioning = true)
+                """,
+                params=[str(partition_path)],
             ).fetchall()
+            curated_rows += len(rows)
 
             cursor.executemany(
                 """
@@ -172,9 +172,13 @@ def load_fact_trips(
                 rows,
             )
 
+    return curated_rows
+
 
 def load_month(year: int, month: int) -> None:
     """Load one curated month into PostgreSQL."""
+
+    start, end = (date.fromisoformat(bound) for bound in month_bounds(year, month))
 
     with get_connection() as connection:
         print("Loading date dimension...")
@@ -182,12 +186,16 @@ def load_month(year: int, month: int) -> None:
 
         with connection.cursor() as cursor:
             cursor.execute(
-                "SELECT COUNT(*) FROM warehouse.fact_trips"
+                """
+                SELECT COUNT(*) FROM warehouse.fact_trips
+                WHERE pickup_date >= %s AND pickup_date < %s
+                """,
+                (start, end),
             )
             before_count = cursor.fetchone()[0]
 
         print("Loading fact trips...")
-        load_fact_trips(
+        curated_rows = load_fact_trips(
             connection,
             year,
             month,
@@ -195,9 +203,32 @@ def load_month(year: int, month: int) -> None:
 
         with connection.cursor() as cursor:
             cursor.execute(
-                "SELECT COUNT(*) FROM warehouse.fact_trips"
+                """
+                SELECT COUNT(*), COUNT(*) FILTER (
+                    WHERE trip_id = ''
+                       OR CAST(pickup_datetime AS DATE) <> pickup_date
+                       OR dropoff_datetime <= pickup_datetime
+                       OR source_year <> %s
+                       OR source_month <> %s
+                )
+                FROM warehouse.fact_trips
+                WHERE pickup_date >= %s AND pickup_date < %s
+                """,
+                (year, month, start, end),
             )
-            after_count = cursor.fetchone()[0]
+            after_count, invalid_rows = cursor.fetchone()
+
+        if invalid_rows:
+            raise ValueError(
+                f"Warehouse data quality check failed for {year}-{month:02d}: "
+                f"{invalid_rows:,} facts have invalid trip or source fields."
+            )
+        if curated_rows == 0 or after_count != curated_rows:
+            raise ValueError(
+                f"Warehouse row counts do not reconcile for {year}-{month:02d}: "
+                f"{curated_rows:,} curated rows and {after_count:,} warehouse facts. "
+                "Check for empty input, duplicate trip IDs, or prior data for this month."
+            )
 
         connection.commit()
 
@@ -205,7 +236,7 @@ def load_month(year: int, month: int) -> None:
 
     print("\n=== WAREHOUSE LOAD COMPLETE ===")
     print(f"Inserted rows: {inserted:,}")
-    print(f"Total warehouse rows: {after_count:,}")
+    print(f"Warehouse rows for {year}-{month:02d}: {after_count:,}")
 
 
 def parse_args() -> argparse.Namespace:
